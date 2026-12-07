@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test Range — FPS-prototype</title>
+<meta name="description" content="Browser-FPS-prototype in Three.js: realistische ballistiek, wapens met attachments, physics, een schietbaan tot 400 m en Compound Kestrel met AI-tegenstanders.">
+<meta property="og:title" content="Test Range — FPS-prototype">
+<meta property="og:description" content="Speel direct in je browser: ballistiek, attachments, physics en AI-tegenstanders.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2315181c'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23f2c230' stroke-width='2.5'/%3E%3Cpath d='M16 3v8M16 21v8M3 16h8M21 16h8' stroke='%23f2c230' stroke-width='2.5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: tactisch, sober, functioneel — een dev-build van een shooter.
+   IDEA: het HUD van een schietbaan-terminal: afstandsbordgeel op grafiet.
+   PICTURE: de 3D test range zelf vult het scherm; menu is een paneel erover.
+   COLOUR and TYPE: grafiet #15181c, wit, één accent bordgeel #f2c230; Barlow Condensed voor cijfers/koppen, Barlow voor tekst.
+   LAYOUT: HUD in de hoeken, menu als gecentreerd paneel met tabs. */
+:root{--bg:#15181c;--panel:rgba(18,21,25,.92);--ink:#eef1f4;--mute:#9aa4ae;--acc:#f2c230;--red:#ff5a4f}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif}
+#app canvas{display:block}
+.hud{position:fixed;pointer-events:none;user-select:none}
+#ammo{right:28px;bottom:24px;text-align:right;text-shadow:0 1px 3px #000}
+#ammo .wname{font:600 18px 'Barlow Condensed',sans-serif;letter-spacing:.02em;color:var(--acc)}
+#ammo .count{font:700 46px/1 'Barlow Condensed',sans-serif}
+#ammo .count small{font-size:22px;color:var(--mute)}
+#ammo .meta{font:600 15px 'Barlow Condensed',sans-serif;color:#d6dbe0}
+.warn{color:var(--red)}
+#vitals{left:28px;bottom:26px;width:220px}
+.meter{height:7px;background:rgba(255,255,255,.15);margin-top:6px;border-radius:2px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--ink)}
+#stam i{background:var(--acc)}#breath i{background:#7fd1ff}
+#vitals label{font:600 13px 'Barlow Condensed',sans-serif;color:var(--mute);display:block;margin-top:6px}
+#cross{left:50%;top:50%;--g:10px;transition:opacity .08s}
+#cross i{position:absolute;background:#fff;box-shadow:0 0 2px #000}
+#cross i:nth-child(1){width:2px;height:9px;left:-1px;top:calc(-9px - var(--g))}
+#cross i:nth-child(2){width:2px;height:9px;left:-1px;top:var(--g)}
+#cross i:nth-child(3){height:2px;width:9px;top:-1px;left:calc(-9px - var(--g))}
+#cross i:nth-child(4){height:2px;width:9px;top:-1px;left:var(--g)}
+#cross b{position:absolute;width:2px;height:2px;left:-1px;top:-1px;background:#fff}
+#hitmarker{left:50%;top:50%;width:0;height:0;opacity:0}
+#hitmarker.show{opacity:1}
+#hitmarker i{position:absolute;width:2px;height:10px;background:#fff;left:-1px;top:-5px}
+#hitmarker i:nth-child(1){transform:rotate(45deg) translateY(-11px)}#hitmarker i:nth-child(2){transform:rotate(135deg) translateY(-11px)}
+#hitmarker i:nth-child(3){transform:rotate(225deg) translateY(-11px)}#hitmarker i:nth-child(4){transform:rotate(315deg) translateY(-11px)}
+#hitmarker.head i{background:var(--red);height:13px}#hitmarker.kill i{background:var(--red);width:3px}#hitmarker.steel i{background:var(--acc)}
+#nums{inset:0}
+.dmgnum{position:absolute;left:0;top:0;font:700 20px 'Barlow Condensed',sans-serif;color:#fff;text-shadow:0 1px 3px #000;margin:-12px 0 0 10px}
+.dmgnum.head{color:var(--red);font-size:26px}
+#toast{left:50%;top:22%;transform:translateX(-50%);font:600 20px 'Barlow Condensed',sans-serif;background:rgba(0,0,0,.45);padding:4px 14px;border-radius:3px;opacity:0;transition:opacity .2s}
+#toast.show{opacity:1}
+#prompt{left:50%;top:58%;transform:translateX(-50%);font:600 16px 'Barlow Condensed',sans-serif;text-shadow:0 1px 3px #000}
+#fps{right:12px;top:10px;font:600 14px 'Barlow Condensed',sans-serif;color:#9f9}
+#slow{left:50%;top:12px;transform:translateX(-50%);font:700 18px 'Barlow Condensed',sans-serif;color:var(--acc)}
+#bcam{left:50%;bottom:16%;transform:translateX(-50%);font:700 18px 'Barlow Condensed',sans-serif;color:var(--acc);letter-spacing:.05em}
+#lasthit{left:28px;top:24px;background:rgba(0,0,0,.5);padding:10px 14px;border-left:3px solid var(--acc);display:grid;gap:1px;font:500 15px 'Barlow Condensed',sans-serif}
+#lasthit b{color:var(--acc);font-size:17px}
+#flash{inset:0;background:#fff;opacity:0}
+#dirs{left:50%;top:50%;width:0;height:0}
+#dirs i{position:absolute;left:-60px;top:-170px;width:120px;height:44px;transform-origin:60px 170px;background:radial-gradient(ellipse at 50% 100%,rgba(230,40,30,.85),rgba(230,40,30,0) 70%);clip-path:polygon(0 30%,50% 0,100% 30%,85% 100%,15% 100%);transition:opacity .25s}
+#bleedtag{left:50%;bottom:120px;transform:translateX(-50%);font:700 18px 'Barlow Condensed',sans-serif;letter-spacing:.12em;color:#ff4a3a;text-shadow:0 0 8px rgba(0,0,0,.8);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.35}}
+#feed{right:22px;top:90px;display:flex;flex-direction:column;align-items:flex-end;gap:4px;font:600 16px 'Barlow Condensed',sans-serif}
+#feed div{background:rgba(0,0,0,.5);padding:3px 10px;border-left:3px solid var(--acc);border-radius:2px;transition:opacity .4s}
+#feed div.hs{border-color:#ff5a3c}
+#subs{left:50%;bottom:150px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:3px;font:500 17px 'Barlow',sans-serif;text-shadow:0 1px 3px #000}
+#bench{position:fixed;left:18px;top:18px;width:340px;max-height:calc(100vh - 36px);overflow:auto;background:rgba(14,16,18,.88);border:1px solid #33383d;border-radius:8px;padding:14px 16px;color:#e8e4da;font:14px 'Barlow',sans-serif;z-index:30}
+#bench h2{margin:0 0 4px;font:700 24px 'Barlow Condensed',sans-serif;color:#ffb83d;letter-spacing:.5px}
+#bench .sub{color:#a9a399;font-size:12.5px;margin:4px 0 10px}
+#bench .grp{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin:8px 0}
+#bench .grp span{width:100%;font:600 12px 'Barlow',sans-serif;text-transform:uppercase;color:#8d8679;letter-spacing:1px}
+#bench button{background:#23272b;color:#e8e4da;border:1px solid #3a4046;border-radius:4px;padding:6px 9px;font:500 13px 'Barlow',sans-serif;cursor:pointer}
+#bench button:hover:not([disabled]){border-color:#ffb83d}
+#bench button.on{background:#ffb83d;color:#16181a;border-color:#ffb83d;font-weight:700}
+#bench button[disabled]{opacity:.35;cursor:default}
+#bench .done{width:100%;margin-top:10px;padding:10px;background:#2f6b3a;border-color:#3e8a4c;font-weight:700}
+.benchmode .hud{display:none!important}
+#benchprompt{left:50%;top:58%;transform:translateX(-50%);background:rgba(0,0,0,.55);padding:6px 14px;border-radius:4px;font:600 16px 'Barlow',sans-serif;color:#ffb83d}
+#subs div{background:rgba(0,0,0,.45);padding:2px 12px;border-radius:3px;color:#f3e6cf}
+#score{left:22px;top:22px;font:600 16px 'Barlow Condensed',sans-serif;background:rgba(0,0,0,.4);padding:4px 10px;border-radius:3px}
+.loc{display:flex;align-items:center;gap:8px;margin:14px 0 4px;flex-wrap:wrap}
+.loc span{color:var(--mute);font:600 15px 'Barlow Condensed',sans-serif;margin-right:4px}
+.loc button.on{border-color:var(--acc);background:#2d3238}
+#dmg{inset:0;background:radial-gradient(ellipse at center,transparent 50%,rgba(170,0,0,.55));opacity:0}
+#wheel{inset:0;display:grid;place-items:center;background:rgba(0,0,0,.25)}
+#wheel svg{width:min(520px,90vmin);height:min(520px,90vmin)}
+#wheel path{fill:rgba(20,24,28,.78);stroke:rgba(255,255,255,.18);stroke-width:1.5}
+#wheel path.sel{fill:rgba(242,194,48,.85)}
+#wheel text{fill:#fff;font:700 16px 'Barlow Condensed',sans-serif;text-anchor:middle}
+.wheel-info{position:absolute;width:180px;text-align:center;display:grid;gap:3px}
+.wheel-info b{font:700 20px 'Barlow Condensed',sans-serif}.wheel-info small{color:var(--mute)}
+.wheel-info .ammo{font:700 24px 'Barlow Condensed',sans-serif;color:var(--acc)}
+.bar{display:grid;grid-template-columns:80px 1fr;align-items:center;font-size:12px;color:var(--mute);text-align:left;gap:6px}
+.bar i{display:block;height:5px;background:var(--acc);border-radius:2px}
+/* menu */
+#menu{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 30% 20%,rgba(242,194,48,.12),transparent 55%),rgba(10,12,14,.72);z-index:10}
+.card{width:min(860px,94vw);max-height:92vh;overflow:auto;background:var(--panel);border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:clamp(18px,3vw,32px)}
+.card h1{font:700 44px/1.05 'Barlow Condensed',sans-serif;margin:0;text-wrap:balance}
+.card h1 span{color:var(--acc)}
+.card .sub{color:var(--mute);margin:6px 0 18px;max-width:64ch}
+#play{font:700 22px 'Barlow Condensed',sans-serif;background:var(--acc);color:#111;border:0;border-radius:4px;padding:12px 28px;cursor:pointer;min-height:44px}
+#play:disabled{opacity:.5;cursor:wait}
+#play:focus-visible,.tabs button:focus-visible,.btns button:focus-visible,.key:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.top{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;margin-bottom:16px}
+#loadstate{color:var(--mute);font-size:14px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid rgba(255,255,255,.1);margin-bottom:14px}
+.tabs button{background:none;border:0;color:var(--mute);font:600 17px 'Barlow Condensed',sans-serif;padding:10px 14px;cursor:pointer;border-bottom:2px solid transparent;min-height:44px}
+.tabs button.on{color:var(--ink);border-color:var(--acc)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 64px;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.05)}
+.row.chk{grid-template-columns:24px 1fr}
+#pane-keys .row{grid-template-columns:1fr auto}
+.row output{font:600 15px 'Barlow Condensed',sans-serif;text-align:right}
+input[type=range]{width:100%;accent-color:var(--acc)}input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc)}
+.key{min-width:96px;min-height:36px;background:#232830;color:var(--ink);border:1px solid rgba(255,255,255,.15);border-radius:4px;font:600 15px 'Barlow Condensed',sans-serif;cursor:pointer}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.btns button{background:#232830;color:var(--ink);border:1px solid rgba(255,255,255,.15);border-radius:4px;padding:8px 14px;min-height:40px;cursor:pointer;font:500 14px Barlow,sans-serif}
+.row select{background:#232830;color:var(--ink);border:1px solid rgba(255,255,255,.15);border-radius:4px;padding:6px 8px;font:500 14px Barlow,sans-serif;min-height:36px}
+.btns button:hover{border-color:var(--acc)}
+h4{margin:16px 0 4px;font:600 17px 'Barlow Condensed',sans-serif;color:var(--acc)}
+.hint{color:var(--mute);font-size:14px}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 24px;font-size:14px}
+.ctl div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid rgba(255,255,255,.05);padding:4px 0}
+.ctl kbd{font:600 14px 'Barlow Condensed',sans-serif;color:var(--acc);white-space:nowrap}
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);z-index:20;font:600 20px 'Barlow Condensed',sans-serif;color:var(--mute)}
+@media(max-width:600px){.row{grid-template-columns:1fr 64px}.row input[type=range]{grid-column:1/-1;grid-row:2}#ammo .count{font-size:34px}}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+} }
+</script>
+</head>
+<body>
+<div id="loading">Test range laden… <span id="loadstate" style="margin-left:8px"></span></div>
+<div id="app"></div>
+
+<div class="hud" id="cross"><i></i><i></i><i></i><i></i><b></b></div>
+<div class="hud" id="hitmarker"><i></i><i></i><i></i><i></i></div>
+<div class="hud" id="nums"></div>
+<div class="hud" id="ammo"></div>
+<div class="hud" id="vitals"><label>Gezondheid</label><div class="meter" id="hp"><i></i></div><label>Tactical sprint</label><div class="meter" id="stam"><i></i></div><div id="breath" hidden><label>Adem (Shift = inhouden)</label><div class="meter"><i></i></div></div></div>
+<div class="hud" id="toast"></div>
+<div class="hud" id="prompt"></div>
+<div class="hud" id="fps"></div>
+<div class="hud" id="slow" hidden></div>
+<div class="hud" id="bcam" hidden>BULLET-CAM</div>
+<div class="hud" id="lasthit" hidden></div>
+<div class="hud" id="dmg"></div>
+<div class="hud" id="dirs"></div>
+<div class="hud" id="feed"></div>
+<div class="hud" id="subs"></div>
+<div class="hud" id="bleedtag" hidden>BLOEDING</div>
+<div class="hud" id="score" hidden></div>
+<div class="hud" id="flash"></div>
+<div class="hud" id="wheel" hidden></div>
+
+<div id="menu">
+  <div class="card">
+    <div class="top">
+      <div><h1>Test Range <span>FPS-prototype</span></h1><p class="sub">Kern-build: wapens, ballistiek, animaties, player mechanics en physics in een 80×80 m dev-omgeving met een schietbaan tot 400 m — plus Compound Kestrel met tegenstanders.</p><p class="sub" style="font-size:12px;opacity:.7">Schot- en herlaadopnames: Fesliyan Studios (royalty-free, fesliyanstudios.com). Overige geluiden en echo's: realtime synthese.</p></div>
+      <button id="play" disabled>Spelen</button>
+    </div>
+    <div class="loc btns"><span>Locatie</span><button data-loc="range" class="on">Test range</button><button data-loc="map">Compound Kestrel — tegenstanders</button></div>
+    <div class="tabs"><button data-tab="controls" class="on">Besturing</button><button data-tab="settings">Instellingen</button><button data-tab="keys">Toetsen</button><button data-tab="debug">Debug (F1)</button></div>
+    <div class="pane" id="pane-controls">
+      <div class="ctl">
+        <div><span>Lopen / sprinten</span><kbd>WASD · Shift</kbd></div><div><span>Tactical sprint</span><kbd>2× Shift</kbd></div>
+        <div><span>Springen / mantlen</span><kbd>Spatie</kbd></div><div><span>Bukken · sliden (tijdens sprint)</span><kbd>Ctrl</kbd></div>
+        <div><span>Liggen</span><kbd>Z</kbd></div><div><span>Leunen</span><kbd>Alt + A / D</kbd></div>
+        <div><span>Vuren · richten</span><kbd>LMB · RMB</kbd></div><div><span>Herladen · inspecteren</span><kbd>R · I</kbd></div>
+        <div><span>Vuurmodus</span><kbd>B</kbd></div><div><span>Wapenwiel (houd) · vorige (tik)</span><kbd>E</kbd></div>
+        <div><span>Loadout · alle wapens</span><kbd>1–9 · scroll</kbd></div><div><span>Snelle granaat (koken: houd vast)</span><kbd>G</kbd></div>
+        <div><span>Oppakken / gooien</span><kbd>F · LMB</kbd></div><div><span>Kolfslag / snelle melee</span><kbd>V</kbd></div>
+        <div><span>Sniper: zoom · adem inhouden</span><kbd>scroll · Shift</kbd></div><div><span>Zeroing</span><kbd>PgUp / PgDn</kbd></div>
+        <div><span>Debugmenu · pauze</span><kbd>F1 of ` · Esc</kbd></div><div><span>C4 plaatsen · ontsteken</span><kbd>LMB · RMB</kbd></div>
+      </div>
+      <p class="hint">Test range: 4 vriendelijke figuranten lopen rond — ze schieten nooit terug, maar je kunt ze wél raken (ze schrikken, roepen en rennen weg). Bij de wapentafel (rechts van de start, toets F) zet je vizieren, laser, lamp en demper op je wapen; de doelen op de schietbaan tonen afstand en treffers. T = laser/lamp aan-uit. Instellingen → Grafische kwaliteit voor meer fps.</p>      <p class="hint">Compound Kestrel (140×140 m): kantoor met 2 verdiepingen, magazijn, containerterrein, woonhuizen, wachttorens. Vijanden patrouilleren, horen schoten, zoeken dekking en flankeren; daar kun je wél sneuvelen (respawn na 4 s). Zones op de test range: schietbaan (noord), materiaalmuren (oost), trainingspoppen (zuidoost), physics-zone (west), explosiezone (noordwest), parkour + schuur (zuidwest). Klik op Spelen om de muis te vergrendelen.</p>
+    </div>
+    <div class="pane" id="pane-settings" hidden></div>
+    <div class="pane" id="pane-keys" hidden></div>
+    <div class="pane" id="pane-debug" hidden></div>
+  </div>
+</div>
+<script>
+// Vangnet: toon een duidelijke melding als WebGL ontbreekt of de 3D-bibliotheken (CDN) niet laden.
+(function () {
+  var fail = function (msg) {
+    var el = document.getElementById('loading'); if (!el) return;
+    el.innerHTML = '<div style="max-width:520px;text-align:center;padding:24px;line-height:1.5">' +
+      '<div style="color:#f2c230;font-size:26px;margin-bottom:8px">Kan de test range niet starten</div>' +
+      '<div style="font:15px Barlow,system-ui,sans-serif;color:#cfd5db">' + msg + '</div></div>';
+  };
+  try {
+    var c = document.createElement('canvas');
+    if (!(c.getContext('webgl2') || c.getContext('webgl'))) { fail('Je browser of grafische kaart ondersteunt geen WebGL. Probeer een recente Chrome, Edge of Firefox en zet hardwareversnelling aan.'); return; }
+  } catch (e) {}
+  addEventListener('error', function (e) {
+    if (e.target && e.target.tagName === 'SCRIPT') fail('Een script kon niet geladen worden. Controleer je internetverbinding (Three.js en cannon-es komen van cdn.jsdelivr.net) en herlaad de pagina.');
+  }, true);
+  setTimeout(function () {
+    var s = document.getElementById('loadstate');
+    if (document.getElementById('loading') && s && !s.textContent) fail('Het laden duurt erg lang. Waarschijnlijk zijn de 3D-bibliotheken van cdn.jsdelivr.net geblokkeerd of traag. Herlaad de pagina of probeer een ander netwerk.');
+  }, 30000);
+})();
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
